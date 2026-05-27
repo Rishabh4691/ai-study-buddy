@@ -1,0 +1,118 @@
+{
+  "name": "AI Study Buddy",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": ["message"],
+        "additionalFields": {}
+      },
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "rules": [
+            {
+              "value2": "youtube.com",
+              "operation": "contains",
+              "value1": "={{ $json.message.text }}"
+            },
+            {
+              "value2": "youtu.be",
+              "operation": "contains",
+              "value1": "={{ $json.message.text }}"
+            }
+          ]
+        },
+        "fallbackOutput": "extra"
+      },
+      "name": "URL Type Router",
+      "type": "n8n-nodes-base.switch",
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.supadata.ai/v1/youtube/transcript",
+        "qs": {
+          "url": "={{ $json.message.text }}",
+          "lang": "en"
+        },
+        "headers": {
+          "x-api-key": "={{ $env.SUPADATA_API_KEY }}"
+        }
+      },
+      "name": "Get YouTube Transcript",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [680, 180]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.message.text }}",
+        "responseFormat": "text"
+      },
+      "name": "Scrape Article or PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "position": [680, 420]
+    },
+    {
+      "parameters": {
+        "model": "llama3-70b-8192",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a study assistant. When given content, you always respond with exactly three sections: 1) A concise summary (3-5 sentences), 2) Exactly 5 key takeaways as a numbered list, 3) Exactly 5 flashcard-style questions to test understanding. Use emojis for section headers. Be clear and educational."
+            },
+            {
+              "role": "user",
+              "content": "=Summarise this content and create study materials:\n\n{{ $json.content || $json.text || $json }}"
+            }
+          ]
+        }
+      },
+      "name": "Generate Study Materials",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node['Telegram Trigger'].json.message.chat.id }}",
+        "text": "=📚 Study Brief\n\n{{ $json.message.content }}\n\n---\n⚡ Powered by Groq + n8n"
+      },
+      "name": "Send Study Brief",
+      "type": "n8n-nodes-base.telegram",
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node['Telegram Trigger'].json.message.chat.id }}",
+        "text": "⏳ Processing your content... give me 20 seconds!"
+      },
+      "name": "Send Processing Message",
+      "type": "n8n-nodes-base.telegram",
+      "position": [460, 500]
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          { "node": "Send Processing Message" },
+          { "node": "URL Type Router" }
+        ]
+      ]
+    },
+    "URL Type Router": {
+      "main": [
+        [{ "node": "Get YouTube Transcript" }],
+        [{ "node": "Get YouTube Transcript" }],
+        [{ "node": "Scrape Article or PDF" }]
+      ]
+    },
+    "Get YouTube Transcript": { "main": [[{ "node": "Generate Study Materials" }]] },
+    "Scrape Article or PDF": { "main": [[{ "node": "Generate Study Materials" }]] },
+    "Generate Study Materials": { "main": [[{ "node": "Send Study Brief" }]] }
+  }
+}
